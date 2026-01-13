@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    
+    <title>Penaltı Pro - Viral</title>
+    
+    <!-- PWA -->
+    <meta name="theme-color" content="#1a1a1a">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Teko:wght@500;700&family=Roboto:wght@400;700&display=swap');
+
+        body { margin: 0; overflow: hidden; background-color: #1a1a1a; touch-action: none; font-family: 'Roboto', sans-serif; user-select: none; -webkit-tap-highlight-color: transparent; }
+        
+        #game-canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 1; }
+        #ui-layer { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 10; pointer-events: none; display: flex; flex-direction: column; justify-content: space-between; }
+
+        .top-bar { background: linear-gradient(180deg, rgba(0,0,0,0.9) 0%, rgba(0,0,0,0) 100%); padding: 25px; display: flex; justify-content: center; align-items: center; }
+        .score-box { font-family: 'Teko', sans-serif; color: white; font-size: 60px; text-shadow: 0 4px 15px rgba(0,0,0,0.8); line-height: 0.9; }
+        .score-label { font-size: 16px; color: #ddd; letter-spacing: 3px; font-weight: bold; }
+
+        #message-area { position: absolute; top: 25%; width: 100%; text-align: center; pointer-events: none; }
+        .feedback-msg { font-family: 'Teko', sans-serif; font-size: 90px; font-weight: 700; text-transform: uppercase; color: white; text-shadow: 0 5px 15px rgba(0,0,0,0.5); opacity: 0; transform: scale(0.5); transition: all 0.25s cubic-bezier(0.175, 0.885, 0.32, 1.275); }
+        .feedback-msg.show { opacity: 1; transform: scale(1); }
+        .feedback-msg.goal { color: #4ade80; text-shadow: 0 0 30px rgba(74, 222, 128, 0.6); } 
+        .feedback-msg.miss { color: #ef4444; text-shadow: 0 0 30px rgba(239, 68, 68, 0.6); }
+
+        .controls-area { padding: 40px; text-align: center; pointer-events: auto; }
+        .btn-main { background: white; color: #111; border: none; padding: 18px 60px; font-size: 24px; font-weight: 800; border-radius: 60px; cursor: pointer; box-shadow: 0 5px 25px rgba(0,0,0,0.5); transform: translateY(120px); transition: all 0.3s; opacity: 0; font-family: 'Teko', sans-serif; letter-spacing: 1px; }
+        .btn-main.visible { transform: translateY(0); opacity: 1; }
+
+        /* --- MODAL TASARIMI --- */
+        #insta-modal { 
+            position: absolute; inset: 0; background: rgba(0,0,0,0.95); z-index: 50; 
+            display: none; align-items: center; justify-content: center; 
+            pointer-events: auto; backdrop-filter: blur(15px); 
+        }
+        
+        .insta-card { 
+            background: #000; width: 100%; height: 100%; max-width: 420px; max-height: 750px; 
+            border-radius: 24px; overflow: hidden; position: relative; 
+            box-shadow: 0 0 60px rgba(0,0,0,0.8); border: 2px solid #222;
+        }
+
+        /* Video Çerçevesi (Tam Ekran) */
+        .insta-frame-container { 
+            width: 100%; height: 100%; background: #000; 
+            position: absolute; inset: 0; z-index: 1;
+            display: flex; justify-content: center; align-items: center;
+        }
+        iframe { border: none; width: 100%; height: 100%; pointer-events: auto; }
+
+        /* Alt Kontrol Barı (Butonlar Burada Değişecek) */
+        .bottom-controls {
+            position: absolute; bottom: 40px; left: 0; right: 0;
+            display: flex; justify-content: center; z-index: 20;
+            padding: 0 20px;
+        }
+        
+        /* ORTAK BUTON STİLİ */
+        .play-go-btn { 
+            border: none; width: 100%; padding: 22px; 
+            border-radius: 18px; font-weight: bold; cursor: pointer; 
+            font-size: 24px; display: flex; align-items: center; justify-content: center; gap: 10px; 
+            text-transform: uppercase; font-family: 'Teko', sans-serif; letter-spacing: 1px; 
+            transition: all 0.3s;
+        }
+
+        /* Başlat Butonu (Kırmızı) */
+        #btn-start {
+            background: linear-gradient(90deg, #ef4444 0%, #b91c1c 100%);
+            color: white;
+            box-shadow: 0 10px 40px rgba(239, 68, 68, 0.5);
+            animation: pulseBtn 1.2s infinite;
+        }
+
+        /* Sayaç Butonu (Yeşil/Gri) */
+        #btn-wait {
+            background: linear-gradient(90deg, #10b981 0%, #059669 100%);
+            color: white;
+            box-shadow: 0 10px 30px rgba(16, 185, 129, 0.5);
+            display: none; /* Başlangıçta gizli */
+        }
+        
+        #btn-wait.locked { 
+            background: #222; color: #777; box-shadow: none; 
+            cursor: not-allowed; pointer-events: none; 
+        }
+        
+        #btn-wait.unlocked { animation: pulseBtn 1.5s infinite; }
+        
+        @keyframes pulseBtn { 0% { transform: scale(1); } 50% { transform: scale(1.03); } 100% { transform: scale(1); } }
+
+        #loader { position: fixed; inset: 0; background: #111; z-index: 99; display: flex; flex-direction: column; align-items: center; justify-content: center; color: white; font-family: 'Teko', sans-serif; font-size: 30px; transition: opacity 0.5s; letter-spacing: 5px; }
+    </style>
+</head>
+<body>
+
+    <div id="loader">YÜKLENİYOR...</div>
+    <div id="game-canvas"></div>
+
+    <div id="ui-layer">
+        <div class="top-bar">
+            <div class="score-container">
+                <span class="score-label">TOPLAM SKOR</span><br>
+                <span id="score-display" class="score-box">0000</span>
+            </div>
+        </div>
+        <div id="message-area">
+            <div id="feedback" class="feedback-msg">GOL!</div>
+        </div>
+        <div class="controls-area">
+            <button id="next-btn" class="btn-main" onclick="nextRound()">SONRAKİ VURUŞ</button>
+        </div>
+    </div>
+
+    <!-- MODAL -->
+    <div id="insta-modal">
+        <div class="insta-card">
+            
+            <!-- Video Katmanı -->
+            <div class="insta-frame-container">
+                <iframe id="insta-iframe" src="" frameborder="0" scrolling="no" allowtransparency="true"></iframe>
+            </div>
+
+            <!-- Alt Buton Alanı -->
+            <div class="bottom-controls">
+                
+                <!-- 1. Aşama: Başlat Butonu -->
+                <button id="btn-start" class="play-go-btn" onclick="triggerVideo()">
+                    ▶ HAKKIN BİTTİ - VİDEOYU BAŞLAT
+                </button>
+
+                <!-- 2. Aşama: Sayaç Butonu (Başlangıçta Gizli) -->
+                <button id="btn-wait" class="play-go-btn locked" onclick="continueGame()">
+                    ⏳ Lütfen Bekleyiniz (5)
+                </button>
+
+            </div>
+
+        </div>
+    </div>
+
+    <script>
+        const REELS = ["DTYTGp1iGuf", "DTYE7aLCDIq", "DTVgEDrCFX4", "DTLDocxCCTs", "DTS_uwlCKyv", "DTIDza2CCMN", "DTaiZEeCGZP"];
+        const CONFIG = { gravity: 9.81, ballRadius: 0.11, maxPower: 32, netDepth: -2.0, goalWidth: 7.32, goalHeight: 2.44 };
+        const STATE = { aiming: false, flying: false, finished: false, score: 0, lives: 3, sessionCount: 0, startPos: new THREE.Vector2(), currPos: new THREE.Vector2(), velocity: new THREE.Vector3(), spin: new THREE.Vector3() };
+
+        let scene, camera, renderer, ball, keeperGroup, trajectoryLine;
+
+        function init() {
+            const canvas = document.getElementById('game-canvas');
+            scene = new THREE.Scene(); scene.fog = new THREE.Fog(0x87CEEB, 20, 60); scene.background = new THREE.Color(0x87CEEB);
+            camera = new THREE.PerspectiveCamera(55, window.innerWidth/window.innerHeight, 0.1, 100);
+            camera.position.set(0, 1.4, 15); camera.lookAt(0, 1.2, -10);
+            renderer = new THREE.WebGLRenderer({ antialias: true }); renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; canvas.appendChild(renderer.domElement);
+            const ambient = new THREE.AmbientLight(0xffffff, 0.6); scene.add(ambient);
+            const sun = new THREE.DirectionalLight(0xffffff, 0.8); sun.position.set(-10, 50, 20); sun.castShadow = true; 
+            sun.shadow.mapSize.width = 2048; sun.shadow.mapSize.height = 2048; scene.add(sun);
+            createStadium(); createBall(); createKeeper(); createTrajectory();
+            window.addEventListener('resize', onResize);
+            document.body.addEventListener('pointerdown', onDown);
+            document.body.addEventListener('pointermove', onMove);
+            document.body.addEventListener('pointerup', onUp);
+            setTimeout(() => { document.getElementById('loader').style.opacity = 0; setTimeout(()=>document.getElementById('loader').style.display='none',500); }, 800);
+            animate();
+        }
+
+        // --- MODELLEME ---
+        function createStadium() {
+            const cvs = document.createElement('canvas'); cvs.width=1024; cvs.height=1024; const ctx = cvs.getContext('2d');
+            ctx.fillStyle = '#41980a'; ctx.fillRect(0,0,1024,1024);
+            ctx.fillStyle = '#4ca612'; for(let i=0; i<1024; i+=128) if((i/128)%2==0) ctx.fillRect(0,i,1024,128);
+            for(let i=0; i<200000; i++) { ctx.fillStyle = Math.random()>0.5 ? '#368006' : '#52b016'; ctx.fillRect(Math.random()*1024, Math.random()*1024, 2, 2); }
+            const tex = new THREE.CanvasTexture(cvs); tex.wrapS=tex.wrapT=THREE.RepeatWrapping; tex.repeat.set(4, 6); tex.anisotropy=16;
+            const ground = new THREE.Mesh(new THREE.PlaneGeometry(60, 80), new THREE.MeshStandardMaterial({ map: tex, roughness: 1 }));
+            ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+            const lMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9 });
+            const gLine = new THREE.Mesh(new THREE.PlaneGeometry(20, 0.12), lMat); gLine.rotation.x = -Math.PI/2; gLine.position.set(0, 0.01, 0); scene.add(gLine);
+            const spot = new THREE.Mesh(new THREE.CircleGeometry(0.15, 32), lMat); spot.rotation.x = -Math.PI/2; spot.position.set(0, 0.02, 11); scene.add(spot);
+            const pMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.2, metalness: 0.1 });
+            const w=7.32, h=2.44, r=0.08;
+            const pL = new THREE.Mesh(new THREE.CylinderGeometry(r,r,h), pMat); pL.position.set(-w/2, h/2, 0); pL.castShadow=true;
+            const pR = new THREE.Mesh(new THREE.CylinderGeometry(r,r,h), pMat); pR.position.set(w/2, h/2, 0); pR.castShadow=true;
+            const pT = new THREE.Mesh(new THREE.CylinderGeometry(r,r,w), pMat); pT.rotation.z=Math.PI/2; pT.position.set(0, h, 0); pT.castShadow=true;
+            scene.add(pL, pR, pT);
+            const nGeo = new THREE.BoxGeometry(w, h, 2);
+            const nCvs = document.createElement('canvas'); nCvs.width=64; nCvs.height=64; const nCtx = nCvs.getContext('2d');
+            nCtx.strokeStyle='rgba(200,200,200,0.4)'; nCtx.lineWidth=2; nCtx.strokeRect(0,0,64,64);
+            const nTex = new THREE.CanvasTexture(nCvs); nTex.wrapS=nTex.wrapT=THREE.RepeatWrapping; nTex.repeat.set(15, 5);
+            const nMat = new THREE.MeshBasicMaterial({ map: nTex, transparent: true, side: THREE.DoubleSide, depthWrite: false });
+            const net = new THREE.Mesh(nGeo, nMat); net.position.set(0, h/2, -1); scene.add(net);
+        }
+        function createBall() {
+            const cvs = document.createElement('canvas'); cvs.width=256; cvs.height=256; const ctx = cvs.getContext('2d');
+            ctx.fillStyle = '#fff'; ctx.fillRect(0,0,256,256);
+            ctx.fillStyle = '#1e3a8a'; for(let i=0; i<6; i++) { ctx.beginPath(); ctx.arc(Math.random()*256, Math.random()*256, 35, 0, 7); ctx.fill(); }
+            const tex = new THREE.CanvasTexture(cvs);
+            ball = new THREE.Mesh(new THREE.SphereGeometry(CONFIG.ballRadius, 32, 32), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.4 }));
+            ball.castShadow = true; ball.position.set(0, CONFIG.ballRadius, 11); scene.add(ball);
+        }
+        function createKeeper() {
+            keeperGroup = new THREE.Group();
+            const matK = new THREE.MeshStandardMaterial({ color: 0xffff00 }); const matS = new THREE.MeshStandardMaterial({ color: 0xffccaa });
+            const body = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.7, 0.25), matK); body.position.y=1.25; body.castShadow=true;
+            const head = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.3, 0.25), matS); head.position.y=1.75; head.castShadow=true;
+            keeperGroup.armL = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.7, 0.12), matK); keeperGroup.armL.position.set(-0.35, 1.35, 0);
+            keeperGroup.armR = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.7, 0.12), matK); keeperGroup.armR.position.set(0.35, 1.35, 0);
+            keeperGroup.add(body, head, keeperGroup.armL, keeperGroup.armR); keeperGroup.position.set(0, 0, 0.2); scene.add(keeperGroup);
+        }
+        function createTrajectory() {
+            trajectoryLine = new THREE.Group();
+            const dGeo = new THREE.SphereGeometry(0.05, 8, 8); const dMat = new THREE.MeshBasicMaterial({ color: 0xffdd00 });
+            for(let i=0; i<25; i++) { const d = new THREE.Mesh(dGeo, dMat); d.visible=false; trajectoryLine.add(d); }
+            scene.add(trajectoryLine);
+        }
+
+        function onDown(e) { if(STATE.flying || STATE.finished) return; STATE.aiming = true; STATE.startPos.set(e.clientX, e.clientY); }
+        function onMove(e) {
+            if(!STATE.aiming) return; STATE.currPos.set(e.clientX, e.clientY);
+            const dx = STATE.currPos.x - STATE.startPos.x, dy = STATE.currPos.y - STATE.startPos.y;
+            if(dy < 0) { trajectoryLine.visible = false; return; } trajectoryLine.visible = true;
+            const dist = Math.sqrt(dx*dx + dy*dy), power = Math.min(dist * 0.12, CONFIG.maxPower), angle = -dx * 0.005;
+            const sPos = ball.position.clone(), sVel = new THREE.Vector3(Math.sin(angle)*power, power*0.35, -Math.cos(angle)*power);
+            let hit = false;
+            trajectoryLine.children.forEach((d, i) => {
+                if(hit) { d.visible=false; return; } d.visible=true; d.position.copy(sPos); d.scale.setScalar(1-i/30);
+                sVel.y -= CONFIG.gravity * 0.05; sPos.add(sVel.clone().multiplyScalar(0.05));
+                if(sPos.y < CONFIG.ballRadius) { sPos.y=CONFIG.ballRadius; sVel.y*=-0.5; } if(sPos.z < 0) hit=true;
+            });
+            keeperGroup.lookAt(sPos.x, 0, 5);
+        }
+        function onUp(e) { if(!STATE.aiming) return; STATE.aiming = false; trajectoryLine.visible = false; if(STATE.currPos.y - STATE.startPos.y > 30) shoot(); }
+
+        function shoot() {
+            STATE.flying = true;
+            const dx = STATE.currPos.x - STATE.startPos.x, dy = STATE.currPos.y - STATE.startPos.y;
+            const dist = Math.sqrt(dx*dx + dy*dy), power = Math.min(dist * 0.12, CONFIG.maxPower), angle = -dx * 0.005;
+            STATE.velocity.set(Math.sin(angle)*power, power*0.35, -Math.cos(angle)*power); STATE.spin.set(angle*10, 0, 0);
+            const difficulty = Math.min(1.0, 0.3 + (STATE.score * 0.02));
+            const t = 11 / Math.abs(STATE.velocity.z); let tx = STATE.velocity.x * t; tx += (Math.random()-0.5) * (4.0 * (1-difficulty)); tx = Math.max(-3.5, Math.min(3.5, tx));
+            const startX = keeperGroup.position.x, startT = performance.now();
+            function kMove() {
+                const p = (performance.now()-startT) / (t*900); if(p>1) return;
+                keeperGroup.position.x = startX + (tx-startX)*p;
+                if(Math.abs(tx)>1) { keeperGroup.rotation.z = -tx*0.25*p; keeperGroup.position.y = Math.sin(p*Math.PI)*0.8; keeperGroup.armL.rotation.z = 2*p; keeperGroup.armR.rotation.z = -2*p; }
+                if(STATE.flying && !STATE.finished) requestAnimationFrame(kMove);
+            }
+            setTimeout(kMove, 150);
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            if(STATE.flying) {
+                const dt = 0.016; STATE.velocity.y -= CONFIG.gravity * dt; STATE.velocity.multiplyScalar(0.995); 
+                const mag = new THREE.Vector3().crossVectors(STATE.spin, STATE.velocity).multiplyScalar(0.001); STATE.velocity.add(mag);
+                ball.position.add(STATE.velocity.clone().multiplyScalar(dt)); ball.rotation.x -= STATE.velocity.z * 0.15; ball.rotation.z += STATE.velocity.x * 0.15;
+                if(ball.position.y < CONFIG.ballRadius) { ball.position.y = CONFIG.ballRadius; STATE.velocity.y *= -0.6; if (ball.position.z < 0) { STATE.velocity.x *= 0.9; STATE.velocity.z *= 0.9; } else { STATE.velocity.x *= 0.8; STATE.velocity.z *= 0.8; } }
+                if (ball.position.z < 0 && Math.abs(ball.position.x) < 3.66 && ball.position.y < 2.44) {
+                    if (ball.position.z < CONFIG.netDepth) { ball.position.z = CONFIG.netDepth; STATE.velocity.z *= -0.1; }
+                }
+                if(ball.position.z < 0 && !STATE.finished) checkResult();
+                if(ball.position.z < -15 || (Math.abs(STATE.velocity.z)<0.1 && ball.position.z<10)) { if(!STATE.finished) finishRound(false); }
+                const target = new THREE.Vector3(ball.position.x*0.3, 1.8, ball.position.z + 6); camera.position.lerp(target, 0.1); camera.lookAt(ball.position);
+            } else {
+                const t = Date.now()*0.001; camera.position.x = Math.sin(t)*0.5; camera.lookAt(0, 1.2, -10); keeperGroup.position.y = Math.sin(t*3) * 0.03;
+            }
+            renderer.render(scene, camera);
+        }
+
+        function checkResult() {
+            if(ball.position.distanceTo(keeperGroup.position) < 1.0) { STATE.velocity.z *= -0.5; STATE.velocity.y += 4; finishRound(false, "KURTARDI!"); return; }
+            if(Math.abs(ball.position.x) < 3.66 && ball.position.y < 2.44) { STATE.score += 100; document.getElementById('score-display').innerText = STATE.score.toString().padStart(4, '0'); showMsg("GOL!", "goal"); finishRound(true); } 
+            else { 
+                if (ball.position.z < -1) finishRound(false, "DIŞARI"); 
+            }
+        }
+
+        function finishRound(isGoal, txt) {
+            if(STATE.finished) return; STATE.finished = true;
+            if(!isGoal) { STATE.lives--; if(txt) showMsg(txt, "miss"); }
+
+            if (STATE.lives <= 0) {
+                setTimeout(() => { prepareModal(); }, 1500);
+            } else { 
+                document.getElementById('next-btn').classList.add('visible'); 
+            }
+        }
+
+        function showMsg(text, type) { const el = document.getElementById('feedback'); el.innerText = text; el.className = `feedback-msg show ${type}`; }
+
+        // --- YENİ AKIŞ MANTIĞI ---
+        function prepareModal() {
+            const modal = document.getElementById('insta-modal');
+            const btnStart = document.getElementById('btn-start');
+            const btnWait = document.getElementById('btn-wait');
+            const iframe = document.getElementById('insta-iframe');
+            
+            // Random Video
+            const randomCode = REELS[Math.floor(Math.random() * REELS.length)];
+            // Başlangıçta autoplay YOK (Butona basınca ekleyeceğiz)
+            iframe.src = `https://www.instagram.com/reel/${randomCode}/embed/`;
+
+            // UI Hazırla
+            modal.style.display = 'flex';
+            btnStart.style.display = 'flex'; // Başlat tuşunu göster
+            btnWait.style.display = 'none'; // Sayaç tuşunu gizle
+        }
+
+        window.triggerVideo = () => {
+            const iframe = document.getElementById('insta-iframe');
+            const btnStart = document.getElementById('btn-start');
+            const btnWait = document.getElementById('btn-wait');
+
+            // 1. Başlat butonunu gizle
+            btnStart.style.display = 'none';
+
+            // 2. Videoyu SESLİ Başlat (Autoplay Trigger)
+            const currentSrc = iframe.src.split('?')[0];
+            iframe.src = currentSrc + "?autoplay=1"; // Kullanıcı tıkladığı için çalışır
+
+            // 3. 3 Saniye Sonra Sayaç Butonunu Getir
+            setTimeout(() => {
+                btnWait.style.display = 'flex'; // Butonu göster
+                
+                // 5 Saniyelik Bekleme
+                let timeLeft = 5;
+                btnWait.innerText = `⏳ Lütfen Bekleyiniz (${timeLeft})`;
+                btnWait.classList.remove('unlocked');
+                btnWait.classList.add('locked');
+                
+                const interval = setInterval(() => {
+                    timeLeft--;
+                    if(timeLeft > 0) {
+                        btnWait.innerText = `⏳ Lütfen Bekleyiniz (${timeLeft})`;
+                    } else {
+                        clearInterval(interval);
+                        btnWait.classList.remove('locked');
+                        btnWait.classList.add('unlocked');
+                        btnWait.innerHTML = "<span>🔥</span> BEĞENDİM, DEVAM ET";
+                    }
+                }, 1000);
+
+            }, 3000); // 3000ms = 3 Saniye Gecikme
+        };
+
+        window.continueGame = () => {
+            const btn = document.getElementById('btn-wait');
+            if(btn.classList.contains('locked')) return;
+            
+            STATE.sessionCount++;
+            if (STATE.sessionCount % 2 !== 0) { STATE.lives = 5; } else { STATE.lives = 3; }
+            
+            document.getElementById('insta-modal').style.display = 'none';
+            document.getElementById('insta-iframe').src = ""; 
+            
+            resetState();
+            document.getElementById('next-btn').classList.remove('visible');
+        };
+
+        window.nextRound = () => { resetState(); document.getElementById('next-btn').classList.remove('visible'); };
+        
+        function resetState() {
+            STATE.flying = false; STATE.finished = false; STATE.velocity.set(0,0,0); STATE.spin.set(0,0,0);
+            ball.position.set(0, CONFIG.ballRadius, 11); ball.rotation.set(0,0,0);
+            keeperGroup.position.set(0,0,0.2); keeperGroup.rotation.set(0,0,0);
+            document.getElementById('feedback').classList.remove('show');
+            camera.position.set(0, 1.4, 15); camera.lookAt(0, 1.2, -10);
+        }
+
+        function onResize() { camera.aspect = window.innerWidth/window.innerHeight; camera.updateProjectionMatrix(); renderer.setSize(window.innerWidth, window.innerHeight); }
+        init();
+    </script>
+</body>
+</html>
+
